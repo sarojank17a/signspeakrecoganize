@@ -4,8 +4,10 @@ import cv2
 import tensorflow as tf
 from fastapi import FastAPI, UploadFile, File
 import string
+import tensorflow as tf
 
 app = FastAPI()
+model = tf.keras.models.load_model('sign_language_model.keras')
 
 # Load the model
 MODEL_PATH = "sign_language_model.keras"
