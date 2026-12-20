@@ -1,7 +1,6 @@
+```python
 import os
-import string
 import logging
-
 import numpy as np
 import cv2
 import tensorflow as tf
@@ -13,9 +12,19 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 MODEL_PATH = "sign_language_model.keras"
-letters = list(string.ascii_uppercase)
 
 model = None
+
+# IMPORTANT:
+# Confirm this mapping against your Kaggle training labels.
+letters = [
+    'A', 'B', 'C', 'D', 'E',
+    'F', 'G', 'H', 'I',
+    'K', 'L', 'M', 'N', 'O',
+    'P', 'Q', 'R', 'S', 'T',
+    'U', 'V', 'W', 'X', 'Y', 'Z'
+]
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -23,16 +32,26 @@ async def lifespan(app: FastAPI):
 
     try:
         logger.info("Loading SignSpeak AI model...")
-        model = tf.keras.models.load_model(MODEL_PATH)
+
+        model = tf.keras.models.load_model(
+            MODEL_PATH,
+            compile=False
+        )
+
         logger.info("SignSpeak model loaded successfully!")
 
-    except Exception as e:
+        if model.output_shape[-1] != len(letters):
+            raise ValueError(
+                "Model output classes do not match alphabet mapping"
+            )
+
+    except Exception:
         logger.exception("Model loading failed")
-        raise RuntimeError(f"Model loading failed: {str(e)}")
+        raise
 
     yield
 
-    logger.info("SignSpeak application shutting down")
+    logger.info("Application shutting down")
 
 
 app = FastAPI(
@@ -46,7 +65,8 @@ app = FastAPI(
 @app.get("/")
 def home():
     return {
-        "message": "SignSpeak AI Sign Language Recognition API is running!",
+        "project": "SignSpeak AI",
+        "message": "Sign Language Recognition API is running!",
         "status": "success"
     }
 
@@ -54,7 +74,7 @@ def home():
 @app.get("/health")
 def health():
     return {
-        "status": "healthy",
+        "status": "healthy" if model is not None else "unavailable",
         "model_loaded": model is not None
     }
 
@@ -65,37 +85,35 @@ async def predict(file: UploadFile = File(...)):
     if model is None:
         raise HTTPException(
             status_code=503,
-            detail="AI model is not loaded"
+            detail="Model is not loaded"
+        )
+
+    if not file.content_type or not file.content_type.startswith("image/"):
+        raise HTTPException(
+            status_code=400,
+            detail="Please upload an image"
         )
 
     try:
-        
-        if not file.content_type or not file.content_type.startswith("image/"):
-            raise HTTPException(
-                status_code=400,
-                detail="Please upload a valid image file"
-            )
-
-       
         contents = await file.read()
 
         if not contents:
             raise HTTPException(
                 status_code=400,
-                detail="Uploaded image is empty"
+                detail="Empty image uploaded"
             )
 
-        
         nparr = np.frombuffer(contents, np.uint8)
+
         img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
 
         if img is None:
             raise HTTPException(
                 status_code=400,
-                detail="Unable to decode uploaded image"
+                detail="Invalid image file"
             )
 
-       
+        # Image preprocessing
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
 
         resized = cv2.resize(
@@ -111,35 +129,36 @@ async def predict(file: UploadFile = File(...)):
             axis=(0, -1)
         )
 
-       
-        prediction = model.predict(input_tensor, verbose=0)
+        # Prediction
+        prediction = model.predict(
+            input_tensor,
+            verbose=0
+        )
 
         predicted_class = int(np.argmax(prediction[0]))
 
-        if predicted_class < 0 or predicted_class >= len(letters):
-            raise HTTPException(
-                status_code=500,
-                detail="Model predicted an invalid class"
-            )
-
         predicted_letter = letters[predicted_class]
 
-        confidence = float(np.max(prediction[0]))
+        confidence = float(np.max(prediction[0])) * 100
 
         return {
             "project": "SignSpeak AI",
             "predicted_letter": predicted_letter,
-            "confidence": round(confidence * 100, 2),
+            "confidence": round(confidence, 2),
             "status": "success"
         }
 
     except HTTPException:
         raise
 
-    except Exception as e:
-        logger.exception("Prediction failed")
+    except Exception:
+        logger.exception("Prediction error")
 
         raise HTTPException(
             status_code=500,
-            detail="Prediction failed. Please try another image."
+            detail="Sign prediction failed"
         )
+
+    finally:
+        await file.close()
+```
