@@ -1,4 +1,8 @@
 import os
+
+os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
+os.environ["TF_CPP_MIN_LOG_LEVEL"] = "2"
+
 import logging
 import numpy as np
 import cv2
@@ -15,11 +19,11 @@ MODEL_PATH = "sign_language_model.keras"
 model = None
 
 letters = [
-    'A', 'B', 'C', 'D', 'E',
-    'F', 'G', 'H', 'I',
-    'K', 'L', 'M', 'N', 'O',
-    'P', 'Q', 'R', 'S', 'T',
-    'U', 'V', 'W', 'X', 'Y', 'Z'
+    "A", "B", "C", "D", "E",
+    "F", "G", "H", "I",
+    "K", "L", "M", "N", "O",
+    "P", "Q", "R", "S", "T",
+    "U", "V", "W", "X", "Y", "Z"
 ]
 
 
@@ -30,12 +34,18 @@ async def lifespan(app: FastAPI):
     try:
         logger.info("Loading SignSpeak AI model...")
 
+     
+        tf.config.set_visible_devices([], "GPU")
+
         model = tf.keras.models.load_model(
             MODEL_PATH,
             compile=False
         )
 
-        logger.info("SignSpeak model loaded successfully!")
+        logger.info("SignSpeak AI model loaded successfully!")
+
+        logger.info("Model input shape: %s", model.input_shape)
+        logger.info("Model output shape: %s", model.output_shape)
 
         if model.output_shape[-1] != len(letters):
             raise ValueError(
@@ -48,7 +58,8 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    logger.info("Application shutting down")
+    logger.info("SignSpeak application shutting down")
+
 
 
 app = FastAPI(
@@ -57,6 +68,7 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan
 )
+
 
 
 @app.get("/")
@@ -68,12 +80,15 @@ def home():
     }
 
 
+
 @app.get("/health")
 def health():
     return {
         "status": "healthy" if model is not None else "unavailable",
-        "model_loaded": model is not None
+        "model_loaded": model is not None,
+        "device": "CPU"
     }
+
 
 
 @app.post("/predict")
@@ -82,36 +97,43 @@ async def predict(file: UploadFile = File(...)):
     if model is None:
         raise HTTPException(
             status_code=503,
-            detail="Model is not loaded"
+            detail="AI model is not loaded"
         )
 
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(
             status_code=400,
-            detail="Please upload an image"
+            detail="Please upload a valid image"
         )
 
     try:
+   
         contents = await file.read()
 
         if not contents:
             raise HTTPException(
                 status_code=400,
-                detail="Empty image uploaded"
+                detail="Uploaded image is empty"
             )
+
 
         nparr = np.frombuffer(contents, np.uint8)
 
-        img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+        img = cv2.imdecode(
+            nparr,
+            cv2.IMREAD_COLOR
+        )
 
         if img is None:
             raise HTTPException(
                 status_code=400,
-                detail="Invalid image file"
+                detail="Unable to read uploaded image"
             )
 
-        # Image preprocessing
-        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        gray = cv2.cvtColor(
+            img,
+            cv2.COLOR_BGR2GRAY
+        )
 
         resized = cv2.resize(
             gray,
@@ -131,11 +153,27 @@ async def predict(file: UploadFile = File(...)):
             verbose=0
         )
 
-        predicted_class = int(np.argmax(prediction[0]))
+        predicted_class = int(
+            np.argmax(prediction[0])
+        )
+
+        if predicted_class >= len(letters):
+            raise HTTPException(
+                status_code=500,
+                detail="Invalid predicted class"
+            )
 
         predicted_letter = letters[predicted_class]
 
-        confidence = float(np.max(prediction[0])) * 100
+        confidence = float(
+            np.max(prediction[0]) * 100
+        )
+
+        logger.info(
+            "Predicted letter: %s, Confidence: %.2f%%",
+            predicted_letter,
+            confidence
+        )
 
         return {
             "project": "SignSpeak AI",
@@ -148,11 +186,11 @@ async def predict(file: UploadFile = File(...)):
         raise
 
     except Exception:
-        logger.exception("Prediction error")
+        logger.exception("Prediction failed")
 
         raise HTTPException(
             status_code=500,
-            detail="Sign prediction failed"
+            detail="Sign language prediction failed"
         )
 
     finally:
