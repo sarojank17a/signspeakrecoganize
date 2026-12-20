@@ -1,6 +1,6 @@
 fastapi
-uvicorn
-opencv-python-headless
-tensorflow-cpu
+uvicorn[standard]
+tensorflow
 numpy
+opencv-python-headless
 python-multipart
