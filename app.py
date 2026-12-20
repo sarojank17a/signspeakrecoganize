@@ -1,4 +1,3 @@
-```python
 import os
 import logging
 import numpy as np
@@ -15,8 +14,6 @@ MODEL_PATH = "sign_language_model.keras"
 
 model = None
 
-# IMPORTANT:
-# Confirm this mapping against your Kaggle training labels.
 letters = [
     'A', 'B', 'C', 'D', 'E',
     'F', 'G', 'H', 'I',
@@ -129,7 +126,6 @@ async def predict(file: UploadFile = File(...)):
             axis=(0, -1)
         )
 
-        # Prediction
         prediction = model.predict(
             input_tensor,
             verbose=0
@@ -161,4 +157,3 @@ async def predict(file: UploadFile = File(...)):
 
     finally:
         await file.close()
-```
